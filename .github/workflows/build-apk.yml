@@ -1,0 +1,76 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Normalize src layout if files were uploaded to root
+        run: |
+          if [ ! -d "src" ] && [ -f "App.tsx" ]; then
+            mkdir -p src
+            for f in App.tsx main.tsx index.css ads.ts types.ts wilayas.ts Header.tsx AnalyticsTab.tsx MapModal.tsx NewTripTab.tsx StationsTab.tsx ToolsTab.tsx TripModal.tsx TripsListTab.tsx; do
+              if [ -f "$f" ]; then
+                cp "$f" "src/$f"
+              fi
+            done
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: |
+          npm install
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor-community/admob
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Setup Capacitor Android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Add AdMob App ID to AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MANIFEST"; then
+            python3 -c '
+p = "android/app/src/main/AndroidManifest.xml"
+s = open(p, "r", encoding="utf-8").read()
+meta = """        <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="ca-app-pub-2889339574462585~9143098350" />\n"""
+s = s.replace("</application>", meta + "    </application>", 1)
+open(p, "w", encoding="utf-8").write(s)
+'
+          fi
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahlet-chahina-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
